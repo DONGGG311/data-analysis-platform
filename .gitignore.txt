@@ -1,0 +1,18 @@
+# 虚拟环境
+venv/
+env/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 环境变量
+.env
+
+# IDE 配置
+.vscode/
+.idea/
+
+# 数据库文件（如果你不想把数据库历史也传上去，可加）
+*.db

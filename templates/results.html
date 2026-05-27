@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+
+{% block title %}分析结果 - 数据分析平台{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>分析结果</h2>
+    <div>
+        <a href="{{ url_for('export_csv', record_id=record_id) }}" class="btn btn-success me-2">导出为 CSV</a>
+        <a href="{{ url_for('history') }}" class="btn btn-outline-secondary me-2">返回历史</a>
+        <a href="{{ url_for('index') }}" class="btn btn-outline-primary">返回首页</a>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header">
+        <strong>{{ filename }}</strong>
+    </div>
+    <div class="card-body">
+        <p class="mb-1"><strong>总行数：</strong>{{ row_count }}</p>
+        <p class="mb-1"><strong>总列数：</strong>{{ col_count }}</p>
+        <p class="mb-0"><strong>列名：</strong>{{ columns | join('、') }}</p>
+    </div>
+</div>
+
+<h4 class="mb-3">前 10 行预览</h4>
+<div class="table-responsive">
+    {{ table_html | safe }}
+</div>
+
+{% if row_count > 10 %}
+<p class="text-muted mt-2">仅显示前 10 行，共 {{ row_count }} 行数据。</p>
+{% endif %}
+
+<div class="card mt-5">
+    <div class="card-header">
+        <strong>统计分析（基于全部 {{ row_count }} 行数据）</strong>
+    </div>
+    <div class="card-body">
+        <div class="row g-3 align-items-end mb-4">
+            <div class="col-auto">
+                <label for="columnSelect" class="form-label">选择列</label>
+                <select id="columnSelect" class="form-select">
+                    <option value="">-- 请选择 --</option>
+                    {% for col in columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-auto">
+                <button id="analyzeBtn" class="btn btn-primary">分析</button>
+            </div>
+            <div class="col-auto align-self-end ms-2 d-none" id="analyzeSpinner">
+                <div class="spinner-border spinner-border-sm text-primary" role="status">
+                    <span class="visually-hidden">加载中...</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="analyzeError" class="alert alert-danger d-none"></div>
+
+        <div id="analyzeResult" class="d-none">
+            <div class="row">
+                <div class="col-lg-5">
+                    <h5 class="mb-3">描述性统计</h5>
+                    <table class="table table-sm table-striped" id="statsTable">
+                        <thead>
+                            <tr>
+                                <th>指标</th>
+                                <th>值</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="col-lg-7">
+                    <h5 class="mb-3">频数分布</h5>
+                    <div style="max-height: 350px;">
+                        <canvas id="freqChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var recordId = {{ record_id | tojson }};
+    var chartInstance = null;
+
+    function destroyChart() {
+        if (chartInstance) {
+            chartInstance.destroy();
+            chartInstance = null;
+        }
+    }
+
+    function renderStats(stats) {
+        var tbody = document.querySelector('#statsTable tbody');
+        tbody.innerHTML = '';
+        var labels = {
+            'count': '计数',
+            'mean': '均值',
+            'std': '标准差',
+            'min': '最小值',
+            '25%': '25% 分位数',
+            '50%': '50% 分位数',
+            '75%': '75% 分位数',
+            'max': '最大值',
+            'unique': '唯一值数',
+            'top': '众数',
+            'freq': '众数频次'
+        };
+        var order = ['count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max', 'unique', 'top', 'freq'];
+        order.forEach(function (key) {
+            if (stats[key] !== undefined) {
+                var tr = document.createElement('tr');
+                var tdLabel = document.createElement('td');
+                tdLabel.textContent = labels[key] || key;
+                var tdValue = document.createElement('td');
+                if (typeof stats[key] === 'number') {
+                    tdValue.textContent = Number(stats[key]).toLocaleString('zh-CN', {
+                        maximumFractionDigits: 4
+                    });
+                } else {
+                    tdValue.textContent = stats[key];
+                }
+                tr.appendChild(tdLabel);
+                tr.appendChild(tdValue);
+                tbody.appendChild(tr);
+            }
+        });
+    }
+
+    function renderChart(frequency) {
+        destroyChart();
+        var ctx = document.getElementById('freqChart').getContext('2d');
+        var labels = frequency.map(function (item) { return item.label; });
+        var counts = frequency.map(function (item) { return item.count; });
+
+        chartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: '频数',
+                    data: counts,
+                    backgroundColor: 'rgba(54, 162, 235, 0.7)',
+                    borderColor: 'rgba(54, 162, 235, 1)',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    x: {
+                        ticks: {
+                            maxRotation: 45,
+                            font: { size: 10 }
+                        }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        ticks: {
+                            stepSize: 1
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    document.getElementById('analyzeBtn').addEventListener('click', function () {
+        var column = document.getElementById('columnSelect').value;
+        var errorDiv = document.getElementById('analyzeError');
+        var resultDiv = document.getElementById('analyzeResult');
+        var spinner = document.getElementById('analyzeSpinner');
+
+        errorDiv.classList.add('d-none');
+        resultDiv.classList.add('d-none');
+        destroyChart();
+
+        if (!column) {
+            errorDiv.textContent = '请先选择一个列。';
+            errorDiv.classList.remove('d-none');
+            return;
+        }
+
+        spinner.classList.remove('d-none');
+
+        fetch('/analyze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ record_id: recordId, column: column })
+        })
+            .then(function (response) { return response.json(); })
+            .then(function (data) {
+                spinner.classList.add('d-none');
+
+                if (data.error) {
+                    errorDiv.textContent = data.error;
+                    errorDiv.classList.remove('d-none');
+                    return;
+                }
+
+                renderStats(data.stats);
+                renderChart(data.frequency);
+                resultDiv.classList.remove('d-none');
+            })
+            .catch(function () {
+                spinner.classList.add('d-none');
+                errorDiv.textContent = '请求失败，请检查网络连接或稍后重试。';
+                errorDiv.classList.remove('d-none');
+            });
+    });
+})();
+</script>
+{% endblock %}

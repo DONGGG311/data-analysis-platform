@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}数据分析平台{% endblock %}
+
+{% block content %}
+<h2 class="mb-3">数据上传</h2>
+
+{% if error %}
+<div class="alert alert-danger alert-dismissible fade show" role="alert">
+    {{ error }}
+    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+</div>
+{% endif %}
+
+<p class="text-muted">请上传 CSV 文件进行数据分析</p>
+
+<form action="{{ url_for('upload') }}" method="POST" enctype="multipart/form-data" class="mb-4">
+    <div class="input-group">
+        <input type="file" class="form-control" id="file" name="file" accept=".csv">
+        <button type="submit" class="btn btn-primary">上传分析</button>
+    </div>
+</form>
+{% endblock %}
